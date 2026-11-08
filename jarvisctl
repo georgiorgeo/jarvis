@@ -1,0 +1,86 @@
+#!/bin/bash
+# jarvisctl - start/stop jarvis in the background
+#
+#   ./jarvisctl start      launch it detached, keeps running after you close the terminal
+#   ./jarvisctl stop       kill it
+#   ./jarvisctl status     is it alive?
+#   ./jarvisctl logs       follow what it's hearing (ctrl-c just stops watching)
+#   ./jarvisctl restart    stop then start
+#
+# Anything after `start` is passed straight to jarvis.py, so:
+#   ./jarvisctl start --brain local --say-voice Daniel
+
+cd "$(dirname "$0")" || exit 1
+
+PY=".venv/bin/python"
+LOG="$HOME/.jarvis/jarvis.log"
+PIDFILE="$HOME/.jarvis/jarvis.pid"
+
+mkdir -p "$HOME/.jarvis"
+
+running() {
+    [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+}
+
+case "$1" in
+    start)
+        if running; then
+            echo "already running (pid $(cat "$PIDFILE"))"
+            exit 0
+        fi
+        shift
+        # default to the full loop with the local brain if no args given
+        if [ $# -eq 0 ]; then
+            set -- --brain local
+        fi
+        # nohup   = keep going after this terminal closes
+        # -u      = unbuffered, so the log updates live instead of in chunks
+        # >> 2>&1 = both normal output and errors into the same log
+        # &       = background it
+        nohup "$PY" -u jarvis.py "$@" >> "$LOG" 2>&1 &
+        echo $! > "$PIDFILE"
+        sleep 2
+        if running; then
+            echo "jarvis started (pid $(cat "$PIDFILE"))"
+            echo "log: $LOG"
+        else
+            echo "failed to start - last lines of the log:"
+            tail -20 "$LOG"
+            rm -f "$PIDFILE"
+            exit 1
+        fi
+        ;;
+    stop)
+        if running; then
+            kill "$(cat "$PIDFILE")"
+            rm -f "$PIDFILE"
+            echo "stopped"
+        else
+            echo "not running"
+            rm -f "$PIDFILE"
+        fi
+        # `say` is a child process, so killing python leaves it talking. The
+        # next start would then calibrate against our own voice and come up
+        # with a threshold too high to ever hear anyone.
+        pkill -x say 2>/dev/null && echo "  (silenced a lingering say)"
+        ;;
+    status)
+        if running; then
+            echo "running (pid $(cat "$PIDFILE"))"
+        else
+            echo "not running"
+        fi
+        ;;
+    logs)
+        tail -f "$LOG"
+        ;;
+    restart)
+        "$0" stop
+        shift
+        "$0" start "$@"
+        ;;
+    *)
+        echo "usage: ./jarvisctl {start|stop|status|logs|restart} [jarvis.py args...]"
+        exit 1
+        ;;
+esac

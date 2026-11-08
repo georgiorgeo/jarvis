@@ -1,0 +1,16 @@
+# client only - hub.py needs nothing but the standard library
+numpy>=1.26
+sounddevice>=0.4.6          # bundles PortAudio on Windows; brew install portaudio on macOS
+faster-whisper>=1.1.0
+
+# acoustic wake word. Without it the client falls back to matching the
+# transcript, which means Whisper runs on every sentence it overhears.
+# First run needs the pretrained models:
+#   python -c "import openwakeword.utils as u; u.download_models()"
+openwakeword>=0.6.0
+
+# optional: same voice on every machine, better than the built-in ones
+# kokoro-onnx>=0.4.0
+
+# tests
+pytest>=8.0
